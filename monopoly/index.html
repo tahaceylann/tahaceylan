@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Masa Bankası ve zar</title>
 <meta name="claude:search" content="Monopoly Türkiye kutu oyunu için Türkçe tahta simülasyonu, sanal zar ve banka. Zar atılır, taşlar 40 karelik tahtada ilerler; satın alma, kira, vergi, ev ve otel, ipotek ve kodes işlemleri yapılır. Tek telefon elden ele kullanılır.">
+<meta name="theme-color" content="#0a3325">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Masa Bankası">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
 <style>
 /* Tek tema: yeşil çuha masa, ortasında kırmızı merkezli tahta. Düzen: tahta, kare kartı, oyuncular, tapular, defter. */
 :root{color-scheme:dark;--felt:#0f4a35;--deep:#0a3325;--card:#fdf8ec;--ink:#1d2320;--brass:#e8b84a;--red:#c8372d;--mint:#cdebd3;--line:rgba(253,248,236,.16);
@@ -795,6 +802,7 @@ dlg.addEventListener('cancel', e => { if (!S) e.preventDefault(); });
 
 show([5, 3]);
 if (S) render(); else setupModal();
+try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch {}
 </script>
 </body>
 </html>
