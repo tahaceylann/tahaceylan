@@ -428,26 +428,35 @@ function noteSets(ids) {
 /* Takas: sırası gelen oyuncu teklif eder, yerin sahibi kabul ya da reddeder */
 const label = x => x.name + (x.mort ? ' (ipotekli)' : '');
 function offerModal(pick) {
-  const me = current();
-  const theirs = S.props.filter(x => x.owner !== null && x.owner !== me.id), mine = S.props.filter(x => x.owner === me.id);
-  if (!theirs.length) return modal('<h2>Takas</h2><p>Henüz başka oyuncunun aldığı bir yer yok.</p>');
+  const me = current(), mine = S.props.filter(x => x.owner === me.id);
+  const owners = S.players.filter(x => !x.out && x.id !== me.id && S.props.some(p => p.owner === x.id));
+  if (!owners.length) return modal('<h2>Takas</h2><p>Henüz başka oyuncunun aldığı bir yer yok.</p>');
+  const first = pick === undefined ? owners[0].id : S.props[pick].owner;
+  const boxes = (list, name) => list.map(x => `<label class="check"><input type="checkbox" name="${name}" id="${name}${x.id}" value="${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(label(x))}</label>`).join('');
+  const picked = name => [...form.querySelectorAll(`[name=${name}]:checked`)].map(c => +c.value);
   modal(`<h2>${esc(me.name)}: takas teklifi</h2>
-    <label>İstediğin yer<select id="want">${theirs.map(x => `<option value="${x.id}"${x.id === pick ? ' selected' : ''}>${esc(label(x))}, sahibi ${esc(player(x.owner).name)}</option>`).join('')}</select></label>
-    <label>Teklif ettiğin para (vermeyeceksen boş bırak)<input id="money" inputmode="decimal" autocomplete="off" placeholder="2000000"></label>
-    <p id="prev" aria-live="polite"></p>
-    <p>Vereceğin yerler</p>
-    ${mine.map(x => `<label class="check"><input type="checkbox" id="give${x.id}" value="${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(label(x))}</label>`).join('') || '<p class="empty">Henüz yerin yok, sadece para teklif edebilirsin.</p>'}`,
+    <label>Kiminle takas?<select id="partner">${owners.map(x => `<option value="${x.id}"${x.id === first ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <p><b>İstediğin tapular</b> (birden fazla seçebilirsin)</p>
+    <div class="col" id="wants"></div>
+    <p><b>Vereceğin tapular</b> (birden fazla seçebilirsin)</p>
+    <div class="col">${boxes(mine, 'give') || '<p class="empty">Henüz tapun yok, sadece para teklif edebilirsin.</p>'}</div>
+    <label>Tapuların üstüne para ekle (istersen)<input id="money" inputmode="decimal" autocomplete="off" placeholder="2000000"></label>
+    <p id="prev" aria-live="polite"></p>`,
   () => {
-    const want = val('want'), raw = $('money').value.trim(), money = parse(raw);
-    const give = [...form.querySelectorAll('[type=checkbox]:checked')].map(c => +c.value);
+    const want = picked('want'), give = picked('give'), raw = $('money').value.trim(), money = parse(raw);
+    if (!want.length) return 'İstediğin en az bir tapuyu işaretle.';
     if (raw && raw !== '0' && !money) return 'Geçerli bir tutar girin, örneğin 2000000.';
-    if (!money && !give.length) return 'Para ya da bir yer teklif edin.';
+    if (!money && !give.length) return 'Karşılığında para ya da tapu teklif et.';
     if (money && money > me.bal) return `Bakiyen yetmiyor (${fmt(me.bal)}).`;
-    const built = [want, ...give].find(id => groupOf(id).some(x => x.houses));
+    const built = [...want, ...give].find(id => groupOf(id).some(x => x.houses));
     if (built !== undefined) return `${S.props[built].name} renginde ev var. Takastan önce o evleri satın.`;
     answerModal(want, give, money);
     return false;
   }, 'Teklifi gönder');
+  const fill = () => $('wants').innerHTML = boxes(S.props.filter(x => x.owner === val('partner')), 'want');
+  $('partner').onchange = fill;
+  fill();
+  if (pick !== undefined) $('want' + pick).checked = true;
   $('money').oninput = () => {
     const a = parse($('money').value);
     $('prev').textContent = a ? `Teklif: ${tl(a)} TL (${fmt(a)})` : '';
@@ -455,20 +464,21 @@ function offerModal(pick) {
   };
 }
 function answerModal(want, give, money) {
-  const me = current(), p = S.props[want], owner = player(p.owner), wanted = label(p);
-  const offered = [...(money ? [`${fmt(money)} para`] : []), ...give.map(id => label(S.props[id]))].join(', ');
+  const me = current(), owner = player(S.props[want[0]].owner);
+  const names = ids => ids.map(id => label(S.props[id]));
+  const offered = [...names(give), ...(money ? [`${fmt(money)} para`] : [])].join(', '), wanted = names(want).join(', ');
   modal(`<h2>${esc(owner.name)}, sana teklif var</h2><p>Telefonu ${esc(owner.name)} alsın. Teklifi yapan: <b>${esc(me.name)}</b>.</p>
     <table><tr><td>Sen alacaksın</td><td>${esc(offered)}</td></tr><tr><td>Sen vereceksin</td><td>${esc(wanted)}</td></tr></table>`,
   () => {
     act(`Takas: ${me.name} verdi: ${offered}. ${owner.name} verdi: ${wanted}`, () => {
       move(me.id, owner.id, money);
       give.forEach(id => S.props[id].owner = owner.id);
-      p.owner = me.id;
-      noteSets([want, ...give]);
+      want.forEach(id => S.props[id].owner = me.id);
+      noteSets([...want, ...give]);
     });
   }, 'Kabul et');
   $('cancel').textContent = 'Reddet';
-  $('cancel').onclick = () => { dlg.close(); act(`${owner.name}, ${me.name} oyuncusunun ${p.name} teklifini reddetti`, () => {}); };
+  $('cancel').onclick = () => { dlg.close(); act(`${owner.name}, ${me.name} oyuncusunun takas teklifini reddetti (istenen: ${wanted})`, () => {}); };
 }
 
 /* Tapu kartı: kira tablosu, ev, ipotek, devir */
