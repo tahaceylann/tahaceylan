@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Masa Bankası ve zar</title>
+<meta name="claude:search" content="Gerçek kutu oyunu (Monopoly tarzı emlak oyunu) için Türkçe sanal zar ve banka. Oyuncular zar atar, aldıkları tapuları işaretler, bankaya ve birbirlerine ödeme yapar. Yeşil çuha masa görünümünde, tek telefon veya tablet elden ele kullanılır.">
+<style>
+/* Tek tema: yeşil çuha oyun masası. Düzen: zar üstte, oyuncular, tapular, hesap defteri. */
+:root{color-scheme:dark;--felt:#0f4a35;--deep:#0a3325;--card:#fdf8ec;--ink:#1d2320;--brass:#e8b84a;--red:#c8372d;--line:rgba(253,248,236,.16);
+--body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--display:Georgia,"Times New Roman",serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--body);color:var(--card);background:radial-gradient(ellipse at 50% 0%,#17664a,var(--felt) 45%,var(--deep)) var(--deep);min-height:100vh;padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+main{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1,h2{font-family:var(--display);text-wrap:balance}
+h1{font-size:1.5rem;color:var(--brass)}
+h2{font-size:1.05rem;margin-bottom:10px}
+header,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between}
+button,input,select{font:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:rgba(0,0,0,.22);color:var(--card);border-radius:10px;padding:10px 14px;font-weight:600}
+button.gold{background:var(--brass);color:var(--ink);border-color:var(--brass)}
+button.red{background:var(--red);border-color:var(--red)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.table{text-align:center;border:1px solid var(--line);border-radius:20px;padding:18px 14px;background:rgba(0,0,0,.14)}
+.who{font-family:var(--display);font-size:1.25rem}
+.dice{display:flex;justify-content:center;gap:44px;padding:28px 0 26px;perspective:700px;cursor:pointer}
+.die{--s:84px;width:var(--s);height:var(--s);position:relative;transform-style:preserve-3d;transition:transform 1.1s cubic-bezier(.2,.8,.25,1)}
+.face{position:absolute;inset:0;background:linear-gradient(145deg,#fffdf6,#e9e0ca);border-radius:16px;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:10px;box-shadow:inset 0 0 8px rgba(0,0,0,.18)}
+.pip{width:15px;height:15px;border-radius:50%;background:var(--ink);place-self:center}
+.face.one .pip{background:var(--red);width:22px;height:22px}
+.result{min-height:3.4em}
+.result b{font-size:1.8rem;font-family:var(--display);color:var(--brass);display:block}
+.table .row{justify-content:center}
+#rollBtn{width:100%;font-size:1.15rem;padding:14px;margin-bottom:10px}
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.player{background:var(--card);color:var(--ink);border-radius:12px;border-top:8px solid var(--c);padding:10px 12px;text-align:left;border-left:0;border-right:0;border-bottom:4px solid transparent}
+.player.turn{border-bottom-color:var(--brass);box-shadow:0 0 0 3px var(--brass)}
+.player .bal{font-size:1.6rem;font-family:var(--display);display:block}
+.player small{opacity:.7;font-weight:400}
+.deeds{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.deed{background:var(--card);color:var(--ink);border-radius:8px;border:0;border-top:14px solid var(--g);padding:8px;text-align:left;font-size:.85rem;overflow-wrap:anywhere}
+.deed small{display:block;font-weight:400;margin-top:4px}
+.deed.mort{background:#b9b4a6}
+.empty{opacity:.75}
+ol{list-style:none}
+ol li{padding:7px 0;border-bottom:1px solid var(--line);font-size:.92rem}
+dialog{margin:auto;width:min(440px,calc(100vw - 24px));max-height:88vh;border:0;border-radius:16px;padding:18px;background:var(--deep);color:var(--card);border:2px solid var(--brass)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog form,.col{display:flex;flex-direction:column;gap:10px}
+label{font-size:.85rem;display:flex;flex-direction:column;gap:4px}
+input,select{background:var(--card);color:var(--ink);border:0;border-radius:8px;padding:10px;width:100%;min-width:0}
+.pname{display:flex;gap:8px;align-items:center}
+.dot{width:20px;height:20px;border-radius:50%;flex:none}
+.chips button{padding:6px 10px;font-size:.85rem}
+.err{color:#ffb4a8;min-height:1.2em;font-size:.9rem}
+@media (prefers-reduced-motion:reduce){.die{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Masa Bankası</h1>
+    <div class="row">
+      <button id="undoBtn">Geri al</button>
+      <button id="newBtn">Yeni oyun</button>
+    </div>
+  </header>
+
+  <section class="table">
+    <p class="who" id="who"></p>
+    <div class="dice" id="dice" aria-hidden="true"><div class="die" id="d1"></div><div class="die" id="d2"></div></div>
+    <p class="result" id="result" aria-live="polite"></p>
+    <button class="gold" id="rollBtn">Zar at</button>
+    <div class="row">
+      <button id="buyBtn">Yer aldım</button>
+      <button id="payBtn">Ödeme yap</button>
+      <button id="goBtn">Başlangıçtan geçti +2M</button>
+      <button id="nextBtn">Sıradaki oyuncu</button>
+    </div>
+  </section>
+
+  <section><h2>Oyuncular</h2><div class="players" id="players"></div></section>
+  <section><h2>Alınan yerler</h2><div class="deeds" id="deeds"></div></section>
+  <section><h2>Hesap defteri</h2><ol id="log"></ol></section>
+</main>
+
+<dialog id="dlg"><form id="form" novalidate></form></dialog>
+
+<script>
+// Tüm para değerleri bin TL cinsindendir: 20000 = 20M
+const START = 20000, SALARY = 2000, KEY = 'masa-bankasi-v1';
+const COLORS = ['#d8433b','#2f74d0','#2e9e5b','#e39a1c','#8a4fc4','#e0569b','#14a3a8','#6b6b6b'];
+const GROUPS = [
+  ['#8b5a2b', 600,'Kasımpaşa', 600,'Dolapdere'],
+  ['#8fd3f4', 1000,'Sultanahmet', 1000,'Karaköy', 1200,'Sirkeci'],
+  ['#d6438f', 1400,'Beşiktaş', 1400,'Taksim', 1600,'Beyoğlu'],
+  ['#f28c28', 1800,'Kadıköy', 1800,'Üsküdar', 2000,'Bağlarbaşı'],
+  ['#d22f27', 2200,'Şişli', 2200,'Mecidiyeköy', 2400,'Harbiye'],
+  ['#f4d03f', 2600,'Maçka', 2600,'Nişantaşı', 2800,'Teşvikiye'],
+  ['#218c4a', 3000,'Levent', 3000,'Etiler', 3200,'Bebek'],
+  ['#1f3a93', 3500,'Tarabya', 4000,'Yeniköy'],
+  ['#222222', 2000,'Haydarpaşa Garı', 2000,'Sirkeci Garı', 2000,'Karaköy İskelesi', 2000,'Kabataş İskelesi'],
+  ['#9aa5a0', 1500,'Elektrik İdaresi', 1500,'Sular İdaresi']
+];
+const freshProps = () => GROUPS.flatMap(([color, ...rest]) => {
+  const out = [];
+  for (let i = 0; i < rest.length; i += 2) out.push({color, price: rest[i], name: rest[i+1], owner: null, mort: false});
+  return out;
+}).map((p, id) => ({id, ...p}));
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const fmt = v => v >= 1000 ? (v/1000).toLocaleString('tr-TR') + 'M' : v + 'K';
+// "1,5" veya "1.5" = 1,5M; "500k" = 500K
+const parse = s => {
+  s = String(s).trim().toLowerCase().replace(',', '.').replace(/\s/g, '');
+  const m = s.match(/^(\d+(?:\.\d+)?)([mk]?)$/);
+  return m ? Math.round(m[1] * (m[2] === 'k' ? 1 : 1000)) : 0;
+};
+
+let S = null, history = [], rolling = false;
+try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) ({S, history} = d); } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({S, history})); } catch {} };
+
+const player = id => S.players.find(p => p.id === id);
+const current = () => S.players[S.turn];
+const nameOf = id => id === null ? 'Banka' : player(id).name;
+
+// Her değişiklik buradan geçer; "Geri al" bir önceki duruma döner.
+function act(text, fn) {
+  history.push(JSON.stringify(S));
+  if (history.length > 40) history.shift();
+  fn();
+  if (text) S.log.unshift(text);
+  S.log = S.log.slice(0, 80);
+  save(); render();
+}
+function move(from, to, amount) {
+  if (from !== null) player(from).bal -= amount;
+  if (to !== null) player(to).bal += amount;
+}
+
+/* Zar */
+const PIPS = {1:[5],2:[1,9],3:[1,5,9],4:[1,3,7,9],5:[1,3,5,7,9],6:[1,3,4,6,7,9]};
+const FACE = {1:'',6:'rotateY(180deg)',3:'rotateY(90deg)',4:'rotateY(-90deg)',2:'rotateX(90deg)',5:'rotateX(-90deg)'};
+const SHOW = {1:[0,0],6:[0,180],3:[0,-90],4:[0,90],2:[-90,0],5:[90,0]};
+let spins = 0;
+for (const die of [$('d1'), $('d2')]) die.innerHTML = [1,2,3,4,5,6].map(n =>
+  `<div class="face${n === 1 ? ' one' : ''}" style="transform:${FACE[n]} translateZ(42px)">${PIPS[n].map(c =>
+  `<i class="pip" style="grid-area:${Math.ceil(c/3)}/${(c-1)%3+1}"></i>`).join('')}</div>`).join('');
+function show([a, b]) {
+  [[$('d1'), a, 1], [$('d2'), b, -1]].forEach(([el, v, dir]) => {
+    const [x, y] = SHOW[v];
+    el.style.transform = `rotateX(-14deg) rotateY(${dir*14}deg) rotateX(${x + spins*360}deg) rotateY(${y + spins*360*dir}deg)`;
+  });
+}
+function rand6() {
+  const b = new Uint8Array(1);
+  do crypto.getRandomValues(b); while (b[0] >= 252);
+  return b[0] % 6 + 1;
+}
+function roll() {
+  if (rolling || !S || S.rolled) return;
+  rolling = true; render();
+  const d = [rand6(), rand6()];
+  spins += 2; show(d);
+  navigator.vibrate?.(60);
+  setTimeout(() => {
+    rolling = false;
+    const dbl = d[0] === d[1], sum = d[0] + d[1];
+    const count = dbl ? S.doubles + 1 : 0;
+    const note = count >= 3 ? 'Üçüncü çift: kodese git!' : dbl ? 'Çift geldi, bir daha at.' : '';
+    act(`${current().name} zar attı: ${d[0]} + ${d[1]} = ${sum}`, () => {
+      S.dice = d; S.doubles = count; S.note = note;
+      S.rolled = !dbl || count >= 3;
+    });
+  }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1100);
+}
+function nextTurn() {
+  act('', () => {
+    do S.turn = (S.turn + 1) % S.players.length; while (current().out);
+    S.rolled = false; S.doubles = 0; S.dice = null; S.note = '';
+  });
+}
+
+/* Pencereler */
+const dlg = $('dlg'), form = $('form');
+function modal(html, onSubmit, ok = 'Onayla') {
+  form.innerHTML = html + `<p class="err" id="err" role="alert"></p><div class="row">${onSubmit ? `<button class="gold" type="submit">${ok}</button>` : ''}<button type="button" id="cancel">Vazgeç</button></div>`;
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (!onSubmit) return;
+    const error = onSubmit();
+    if (error) $('err').textContent = error; else dlg.close();
+  };
+  $('cancel').onclick = () => dlg.close();
+  if (!dlg.open) dlg.showModal();
+}
+const options = (sel, bank = true) => (bank ? `<option value=""${sel === null ? ' selected' : ''}>Banka</option>` : '') +
+  S.players.filter(p => !p.out).map(p => `<option value="${p.id}"${sel === p.id ? ' selected' : ''}>${esc(p.name)} (${fmt(p.bal)})</option>`).join('');
+const val = id => $(id).value === '' ? null : +$(id).value;
+const short = (who, amount) => who !== null && player(who).bal < amount
+  ? `${player(who).name} için bakiye yetmiyor (${fmt(player(who).bal)}). Yer satın veya ipotek edin.` : '';
+
+function payModal(from = current().id, to = null, amount = '', reason = 'Ödeme') {
+  modal(`<h2>${esc(reason)}</h2>
+    <label>Kimden<select id="from">${options(from)}</select></label>
+    <label>Kime<select id="to">${options(to)}</select></label>
+    <label>Tutar (M olarak; 1,5 ya da 500k)<input id="amt" inputmode="decimal" autocomplete="off" value="${amount}"></label>
+    <div class="row chips">${[100,500,1000,2000,5000].map(v => `<button type="button" data-add="${v}">+${fmt(v)}</button>`).join('')}</div>`,
+  () => {
+    const f = val('from'), t = val('to'), a = parse($('amt').value);
+    if (f === t) return 'Ödeyen ve alan aynı olamaz.';
+    if (!a) return 'Geçerli bir tutar girin, örneğin 1,5 ya da 500k.';
+    if (short(f, a)) return short(f, a);
+    act(`${nameOf(f)} → ${nameOf(t)}: ${fmt(a)} (${reason})`, () => move(f, t, a));
+  }, 'Öde');
+  form.querySelectorAll('[data-add]').forEach(b => b.onclick = () =>
+    $('amt').value = ((parse($('amt').value) + +b.dataset.add) / 1000).toLocaleString('tr-TR', {useGrouping: false}));
+}
+
+function buyModal() {
+  const free = S.props.filter(p => p.owner === null);
+  if (!free.length) return modal('<h2>Boşta yer kalmadı</h2>');
+  modal(`<h2>Yer satın al</h2>
+    <label>Alan oyuncu<select id="buyer">${options(current().id, false)}</select></label>
+    <label>Alınan yer<select id="prop">${free.map(p => `<option value="${p.id}">${esc(p.name)} (${fmt(p.price)})</option>`).join('')}</select></label>
+    <label>Kartınızdaki ad farklıysa düzeltin<input id="pn" autocomplete="off"></label>
+    <label>Ödenen fiyat (M)<input id="price" inputmode="decimal" autocomplete="off"></label>`,
+  () => {
+    const who = val('buyer'), p = S.props[val('prop')], a = parse($('price').value), name = $('pn').value.trim() || p.name;
+    if (!a) return 'Geçerli bir fiyat girin.';
+    if (short(who, a)) return short(who, a);
+    act(`${nameOf(who)}, ${name} aldı: ${fmt(a)}`, () => {
+      Object.assign(S.props[p.id], {owner: who, price: a, name});
+      move(who, null, a);
+    });
+  }, 'Satın al');
+  const fill = () => { const p = S.props[val('prop')]; $('pn').value = p.name; $('price').value = (p.price/1000).toLocaleString('tr-TR', {useGrouping: false}); };
+  $('prop').onchange = fill; fill();
+}
+
+function deedModal(id) {
+  const p = S.props[id], owner = player(p.owner), half = Math.round(p.price/2), lift = Math.round(half*1.1);
+  modal(`<h2>${esc(p.name)}</h2>
+    <p>Sahibi: <b>${esc(owner.name)}</b>. Alış: ${fmt(p.price)}${p.mort ? '. İpotekli, kira alınmaz.' : ''}</p>
+    <div class="col">
+      <button type="button" class="gold" id="rent"${p.mort ? ' disabled' : ''}>Kira öde</button>
+      <button type="button" id="mortBtn">${p.mort ? `İpoteği kaldır (${fmt(lift)})` : `İpotek et (+${fmt(half)})`}</button>
+    </div>
+    <label>Başka oyuncuya devret<select id="newOwner"><option value="">Bankaya geri ver (para iadesi yok)</option>${S.players.filter(x => !x.out && x.id !== owner.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>
+    <p>Takasta para varsa "Ödeme yap" ile ayrıca gönderin.</p>`,
+  () => {
+    const to = val('newOwner');
+    act(`${p.name}: ${owner.name} → ${nameOf(to)}`, () => Object.assign(S.props[id], {owner: to, mort: to === null ? false : p.mort}));
+  }, 'Devret');
+  $('rent').onclick = () => payModal(current().id === owner.id ? null : current().id, owner.id, '', `${p.name} kirası`);
+  $('mortBtn').onclick = () => {
+    if (p.mort && short(owner.id, lift)) return $('err').textContent = short(owner.id, lift);
+    act(p.mort ? `${owner.name}, ${p.name} ipoteğini kaldırdı: ${fmt(lift)}` : `${owner.name}, ${p.name} ipotek etti: +${fmt(half)}`, () => {
+      p.mort ? move(owner.id, null, lift) : move(null, owner.id, half);
+      S.props[id].mort = !p.mort;
+    });
+    dlg.close();
+  };
+}
+
+function playerModal(id) {
+  const p = player(id);
+  if (p.out) return;
+  modal(`<h2>${esc(p.name)}</h2>
+    <div class="col"><button type="button" class="gold" id="pPay">Ödeme yapsın</button><button type="button" id="pGet">Bankadan para alsın</button></div>
+    <label>İflas ederse para ve yerleri kime geçsin?<select id="heir"><option value="">Banka</option>${S.players.filter(x => !x.out && x.id !== id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>`,
+  () => {
+    const heir = val('heir');
+    act(`${p.name} iflas etti. Varlıkları: ${nameOf(heir)}`, () => {
+      if (heir !== null) player(heir).bal += p.bal;
+      S.props.forEach(x => { if (x.owner === id) { x.owner = heir; if (heir === null) x.mort = false; } });
+      Object.assign(player(id), {out: true, bal: 0});
+      if (current().id === id && S.players.some(x => !x.out)) {
+        do S.turn = (S.turn + 1) % S.players.length; while (current().out);
+        S.rolled = false; S.doubles = 0; S.dice = null; S.note = '';
+      }
+    });
+  }, 'İflas et');
+  form.querySelector('[type=submit]').className = 'red';
+  $('pPay').onclick = () => payModal(id);
+  $('pGet').onclick = () => payModal(null, id, '', 'Bankadan ödeme');
+}
+
+function setupModal() {
+  const row = (i, name = '') => `<div class="pname"><span class="dot" style="background:${COLORS[i]}"></span><input id="n${i}" maxlength="16" autocomplete="off" placeholder="${i+1}. oyuncu" aria-label="${i+1}. oyuncunun adı" value="${esc(name)}"></div>`;
+  modal(`<h2>Oyuncular kimler?</h2><p>2 ile 8 kişi. Herkes 20M ile başlar.${S ? ' Süren oyun silinir.' : ''}</p>
+    ${COLORS.map((_, i) => row(i, S?.players[i]?.name)).join('')}`,
+  () => {
+    const players = COLORS.map((color, i) => ({name: $('n'+i).value.trim(), color}))
+      .filter(p => p.name).map((p, id) => ({...p, id, bal: START, out: false}));
+    if (players.length < 2) return 'En az 2 oyuncu adı yazın.';
+    S = {players, turn: 0, props: freshProps(), log: ['Oyun başladı. Herkese 20M dağıtıldı.'], dice: null, rolled: false, doubles: 0, note: ''};
+    history = []; save(); render();
+  }, 'Oyunu başlat');
+  if (!S) $('cancel').hidden = true;
+}
+
+function render() {
+  if (!S) return;
+  const me = current(), left = S.players.filter(p => !p.out);
+  $('who').innerHTML = left.length === 1 ? `Kazanan: <b>${esc(left[0].name)}</b>` : `Sıra <b style="color:var(--brass)">${esc(me.name)}</b> oyuncusunda`;
+  $('rollBtn').disabled = rolling || S.rolled || left.length < 2;
+  $('nextBtn').disabled = rolling || left.length < 2;
+  $('nextBtn').className = S.rolled ? 'gold' : '';
+  $('undoBtn').disabled = rolling || !history.length;
+  $('buyBtn').disabled = $('payBtn').disabled = $('goBtn').disabled = $('newBtn').disabled = rolling;
+  $('result').innerHTML = rolling ? 'Zarlar dönüyor…' : S.dice ? `<b class="num">${S.dice[0] + S.dice[1]}</b>${S.note || 'kare ilerle'}` : 'Butona ya da zarlara dokun.';
+  if (!rolling && S.dice) show(S.dice);
+  $('players').innerHTML = S.players.map(p => `<button class="player${p === me && !p.out ? ' turn' : ''}" style="--c:${p.color}" data-p="${p.id}">${esc(p.name)}<span class="bal num">${p.out ? 'İflas' : fmt(p.bal)}</span><small>${S.props.filter(x => x.owner === p.id).length} yer</small></button>`).join('');
+  const owned = S.props.filter(p => p.owner !== null);
+  $('deeds').innerHTML = owned.map(p => `<button class="deed${p.mort ? ' mort' : ''}" style="--g:${p.color}" data-d="${p.id}">${esc(p.name)}<small><span class="dot" style="display:inline-block;width:10px;height:10px;background:${player(p.owner).color}"></span> ${esc(player(p.owner).name)}${p.mort ? ' (ipotekli)' : ''}</small></button>`).join('') ||
+    '<p class="empty">Henüz alınan yer yok. Bir yer alındığında "Yer aldım" düğmesine dokunun.</p>';
+  $('log').innerHTML = S.log.map(l => `<li>${esc(l)}</li>`).join('');
+}
+
+$('rollBtn').onclick = $('dice').onclick = roll;
+$('nextBtn').onclick = nextTurn;
+$('buyBtn').onclick = buyModal;
+$('payBtn').onclick = () => payModal();
+$('goBtn').onclick = () => act(`${current().name} başlangıçtan geçti: +${fmt(SALARY)}`, () => move(null, current().id, SALARY));
+$('newBtn').onclick = setupModal;
+$('undoBtn').onclick = () => { if (history.length) { S = JSON.parse(history.pop()); save(); render(); } };
+$('players').onclick = e => { const b = e.target.closest('[data-p]'); if (b && !rolling) playerModal(+b.dataset.p); };
+$('deeds').onclick = e => { const b = e.target.closest('[data-d]'); if (b && !rolling) deedModal(+b.dataset.d); };
+dlg.addEventListener('cancel', e => { if (!S) e.preventDefault(); });
+
+show([5, 3]);
+if (S) render(); else setupModal();
+</script>
+</body>
+</html>
