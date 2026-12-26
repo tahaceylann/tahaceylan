@@ -39,6 +39,7 @@ button:disabled{opacity:.4;cursor:default}
 .player{background:var(--card);color:var(--ink);border-radius:12px;border-top:8px solid var(--c);padding:10px 12px;text-align:left;border-left:0;border-right:0;border-bottom:4px solid transparent}
 .player.turn{border-bottom-color:var(--brass);box-shadow:0 0 0 3px var(--brass)}
 .player .bal{font-size:1.6rem;font-family:var(--display);display:block}
+.player .bal.neg{color:var(--red)}
 .player small{opacity:.7;font-weight:400}
 .deeds{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
 .deed{background:var(--card);color:var(--ink);border-radius:8px;border:0;border-top:14px solid var(--g);padding:8px;text-align:left;font-size:.85rem;overflow-wrap:anywhere}
@@ -113,12 +114,22 @@ const freshProps = () => GROUPS.flatMap(([color, ...rest]) => {
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const fmt = v => v >= 1000 ? (v/1000).toLocaleString('tr-TR') + 'M' : v + 'K';
-// "1,5" veya "1.5" = 1,5M; "500k" = 500K
+// Küsurat tam TL'ye kadar tutulur (0,001 bin = 1 TL)
+const round = k => Math.round(k * 1000) / 1000;
+const fmt = v => {
+  const a = Math.abs(v), num = x => x.toLocaleString('tr-TR', {maximumFractionDigits: 6});
+  return (v < 0 ? '-' : '') + (a >= 1000 ? num(a/1000) + 'M' : num(a) + 'K');
+};
+const tl = k => Math.round(k * 1000).toLocaleString('tr-TR');
+// 140000 ve 140.000 = 140K. 1000'den küçük sayı milyondur: 1,5 = 1,5M. 500k = 500K
 const parse = s => {
-  s = String(s).trim().toLowerCase().replace(',', '.').replace(/\s/g, '');
-  const m = s.match(/^(\d+(?:\.\d+)?)([mk]?)$/);
-  return m ? Math.round(m[1] * (m[2] === 'k' ? 1 : 1000)) : 0;
+  const m = String(s).toLowerCase().replace(/\s|tl|₺/g, '').match(/^([\d.,]+)(k|bin|m|milyon)?$/);
+  if (!m) return 0;
+  const [, raw, unit] = m;
+  const n = Number(/^[1-9]\d{0,2}(\.\d{3})+$/.test(raw) ? raw.replace(/\./g, '') : raw.replace(',', '.'));
+  if (!Number.isFinite(n)) return 0;
+  if (unit) return round(unit === 'k' || unit === 'bin' ? n : n * 1000);
+  return round(n >= 1000 ? n / 1000 : n * 1000);
 };
 
 let S = null, history = [], rolling = false;
@@ -139,8 +150,8 @@ function act(text, fn) {
   save(); render();
 }
 function move(from, to, amount) {
-  if (from !== null) player(from).bal -= amount;
-  if (to !== null) player(to).bal += amount;
+  if (from !== null) player(from).bal = round(player(from).bal - amount);
+  if (to !== null) player(to).bal = round(player(to).bal + amount);
 }
 
 /* Zar */
@@ -206,20 +217,38 @@ const short = (who, amount) => who !== null && player(who).bal < amount
   ? `${player(who).name} için bakiye yetmiyor (${fmt(player(who).bal)}). Yer satın veya ipotek edin.` : '';
 
 function payModal(from = current().id, to = null, amount = '', reason = 'Ödeme') {
+  let forced = '';
   modal(`<h2>${esc(reason)}</h2>
     <label>Kimden<select id="from">${options(from)}</select></label>
     <label>Kime<select id="to">${options(to)}</select></label>
-    <label>Tutar (M olarak; 1,5 ya da 500k)<input id="amt" inputmode="decimal" autocomplete="off" value="${amount}"></label>
+    <label>Tutar (örnek: 140000)<input id="amt" inputmode="decimal" autocomplete="off" value="${amount}"></label>
+    <p id="prev" aria-live="polite"></p>
     <div class="row chips">${[100,500,1000,2000,5000].map(v => `<button type="button" data-add="${v}">+${fmt(v)}</button>`).join('')}</div>`,
   () => {
     const f = val('from'), t = val('to'), a = parse($('amt').value);
     if (f === t) return 'Ödeyen ve alan aynı olamaz.';
-    if (!a) return 'Geçerli bir tutar girin, örneğin 1,5 ya da 500k.';
-    if (short(f, a)) return short(f, a);
+    if (!a) return 'Geçerli bir tutar girin, örneğin 140000.';
+    const key = `${f}|${t}|${a}`;
+    if (short(f, a) && forced !== key) {
+      forced = key;
+      form.querySelector('[type=submit]').textContent = 'Yine de öde';
+      return `${nameOf(f)} bakiyesi ${fmt(player(f).bal)}. Ödeme yapılırsa ${fmt(round(player(f).bal - a))} olur. Onaylamak için tekrar basın.`;
+    }
     act(`${nameOf(f)} → ${nameOf(t)}: ${fmt(a)} (${reason})`, () => move(f, t, a));
   }, 'Öde');
-  form.querySelectorAll('[data-add]').forEach(b => b.onclick = () =>
-    $('amt').value = ((parse($('amt').value) + +b.dataset.add) / 1000).toLocaleString('tr-TR', {useGrouping: false}));
+  const preview = () => {
+    const a = parse($('amt').value);
+    $('prev').textContent = a ? `Gönderilecek: ${tl(a)} TL (${fmt(a)})` : '';
+    $('err').textContent = '';
+    forced = '';
+    form.querySelector('[type=submit]').textContent = 'Öde';
+  };
+  $('amt').oninput = preview;
+  form.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+    $('amt').value = tl(parse($('amt').value) + +b.dataset.add);
+    preview();
+  });
+  preview();
 }
 
 function buyModal() {
@@ -229,7 +258,7 @@ function buyModal() {
     <label>Alan oyuncu<select id="buyer">${options(current().id, false)}</select></label>
     <label>Alınan yer<select id="prop">${free.map(p => `<option value="${p.id}">${esc(p.name)} (${fmt(p.price)})</option>`).join('')}</select></label>
     <label>Kartınızdaki ad farklıysa düzeltin<input id="pn" autocomplete="off"></label>
-    <label>Ödenen fiyat (M)<input id="price" inputmode="decimal" autocomplete="off"></label>`,
+    <label>Ödenen fiyat<input id="price" inputmode="decimal" autocomplete="off"></label>`,
   () => {
     const who = val('buyer'), p = S.props[val('prop')], a = parse($('price').value), name = $('pn').value.trim() || p.name;
     if (!a) return 'Geçerli bir fiyat girin.';
@@ -239,12 +268,12 @@ function buyModal() {
       move(who, null, a);
     });
   }, 'Satın al');
-  const fill = () => { const p = S.props[val('prop')]; $('pn').value = p.name; $('price').value = (p.price/1000).toLocaleString('tr-TR', {useGrouping: false}); };
+  const fill = () => { const p = S.props[val('prop')]; $('pn').value = p.name; $('price').value = tl(p.price); };
   $('prop').onchange = fill; fill();
 }
 
 function deedModal(id) {
-  const p = S.props[id], owner = player(p.owner), half = Math.round(p.price/2), lift = Math.round(half*1.1);
+  const p = S.props[id], owner = player(p.owner), half = round(p.price/2), lift = round(half*1.1);
   modal(`<h2>${esc(p.name)}</h2>
     <p>Sahibi: <b>${esc(owner.name)}</b>. Alış: ${fmt(p.price)}${p.mort ? '. İpotekli, kira alınmaz.' : ''}</p>
     <div class="col">
@@ -277,7 +306,7 @@ function playerModal(id) {
   () => {
     const heir = val('heir');
     act(`${p.name} iflas etti. Varlıkları: ${nameOf(heir)}`, () => {
-      if (heir !== null) player(heir).bal += p.bal;
+      if (heir !== null) move(null, heir, Math.max(0, p.bal)); // borç devredilmez
       S.props.forEach(x => { if (x.owner === id) { x.owner = heir; if (heir === null) x.mort = false; } });
       Object.assign(player(id), {out: true, bal: 0});
       if (current().id === id && S.players.some(x => !x.out)) {
@@ -316,7 +345,7 @@ function render() {
   $('buyBtn').disabled = $('payBtn').disabled = $('goBtn').disabled = $('newBtn').disabled = rolling;
   $('result').innerHTML = rolling ? 'Zarlar dönüyor…' : S.dice ? `<b class="num">${S.dice[0] + S.dice[1]}</b>${S.note || 'kare ilerle'}` : 'Butona ya da zarlara dokun.';
   if (!rolling && S.dice) show(S.dice);
-  $('players').innerHTML = S.players.map(p => `<button class="player${p === me && !p.out ? ' turn' : ''}" style="--c:${p.color}" data-p="${p.id}">${esc(p.name)}<span class="bal num">${p.out ? 'İflas' : fmt(p.bal)}</span><small>${S.props.filter(x => x.owner === p.id).length} yer</small></button>`).join('');
+  $('players').innerHTML = S.players.map(p => `<button class="player${p === me && !p.out ? ' turn' : ''}" style="--c:${p.color}" data-p="${p.id}">${esc(p.name)}<span class="bal num${p.bal < 0 ? ' neg' : ''}">${p.out ? 'İflas' : fmt(p.bal)}</span><small>${S.props.filter(x => x.owner === p.id).length} yer</small></button>`).join('');
   const owned = S.props.filter(p => p.owner !== null);
   $('deeds').innerHTML = owned.map(p => `<button class="deed${p.mort ? ' mort' : ''}" style="--g:${p.color}" data-d="${p.id}">${esc(p.name)}<small><span class="dot" style="display:inline-block;width:10px;height:10px;background:${player(p.owner).color}"></span> ${esc(player(p.owner).name)}${p.mort ? ' (ipotekli)' : ''}</small></button>`).join('') ||
     '<p class="empty">Henüz alınan yer yok. Bir yer alındığında "Yer aldım" düğmesine dokunun.</p>';
