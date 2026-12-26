@@ -94,16 +94,17 @@ input,select{background:var(--card);color:var(--ink);border:0;border-radius:8px;
 // Tüm para değerleri bin TL cinsindendir: 20000 = 20M
 const START = 20000, SALARY = 2000, KEY = 'masa-bankasi-v1';
 const COLORS = ['#d8433b','#2f74d0','#2e9e5b','#e39a1c','#8a4fc4','#e0569b','#14a3a8','#6b6b6b'];
+// Monopoly Türkiye (2010): halk oylamasındaki sıraya göre, ucuzdan pahalıya
 const GROUPS = [
-  ['#8b5a2b', 600,'Kasımpaşa', 600,'Dolapdere'],
-  ['#8fd3f4', 1000,'Sultanahmet', 1000,'Karaköy', 1200,'Sirkeci'],
-  ['#d6438f', 1400,'Beşiktaş', 1400,'Taksim', 1600,'Beyoğlu'],
-  ['#f28c28', 1800,'Kadıköy', 1800,'Üsküdar', 2000,'Bağlarbaşı'],
-  ['#d22f27', 2200,'Şişli', 2200,'Mecidiyeköy', 2400,'Harbiye'],
-  ['#f4d03f', 2600,'Maçka', 2600,'Nişantaşı', 2800,'Teşvikiye'],
-  ['#218c4a', 3000,'Levent', 3000,'Etiler', 3200,'Bebek'],
-  ['#1f3a93', 3500,'Tarabya', 4000,'Yeniköy'],
-  ['#222222', 2000,'Haydarpaşa Garı', 2000,'Sirkeci Garı', 2000,'Karaköy İskelesi', 2000,'Kabataş İskelesi'],
+  ['#8b5a2b', 600,'Antalya', 600,'Bursa'],
+  ['#8fd3f4', 1000,'Adana', 1000,'Kocaeli', 1200,'Gaziantep'],
+  ['#d6438f', 1400,'Kastamonu', 1400,'Çanakkale', 1600,'Çorum'],
+  ['#f28c28', 1800,'Mersin', 1800,'Samsun', 2000,'Erzurum'],
+  ['#d22f27', 2200,'Ordu', 2200,'Rize', 2400,'Trabzon'],
+  ['#f4d03f', 2600,'Malatya', 2600,'Elazığ', 2800,'Ankara'],
+  ['#218c4a', 3000,'Eskişehir', 3000,'Sivas', 3200,'İzmir'],
+  ['#1f3a93', 3500,'İstanbul', 4000,'Giresun'],
+  ['#222222', 2000,'1. İstasyon', 2000,'2. İstasyon', 2000,'3. İstasyon', 2000,'4. İstasyon'],
   ['#9aa5a0', 1500,'Elektrik İdaresi', 1500,'Sular İdaresi']
 ];
 const freshProps = () => GROUPS.flatMap(([color, ...rest]) => {
@@ -135,6 +136,20 @@ const parse = s => {
 let S = null, history = [], rolling = false;
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) ({S, history} = d); } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({S, history})); } catch {} };
+
+// Eski adlarla kayıtlı oyun: her kare yeni adını alır, elle yazılan adlar kalır
+if (S && !S.v) {
+  const old = 'Kasımpaşa,Dolapdere,Sultanahmet,Karaköy,Sirkeci,Beşiktaş,Taksim,Beyoğlu,Kadıköy,Üsküdar,Bağlarbaşı,Şişli,Mecidiyeköy,Harbiye,Maçka,Nişantaşı,Teşvikiye,Levent,Etiler,Bebek,Tarabya,Yeniköy,Haydarpaşa Garı,Sirkeci Garı,Karaköy İskelesi,Kabataş İskelesi'.split(',');
+  const names = freshProps().map(p => p.name);
+  const upgrade = st => {
+    st.props.forEach(p => { if (p.name === old[p.id]) p.name = names[p.id]; });
+    st.v = 2;
+    return st;
+  };
+  upgrade(S);
+  history = history.map(h => JSON.stringify(upgrade(JSON.parse(h))));
+  save();
+}
 
 const player = id => S.players.find(p => p.id === id);
 const current = () => S.players[S.turn];
@@ -328,7 +343,7 @@ function setupModal() {
     const players = COLORS.map((color, i) => ({name: $('n'+i).value.trim(), color}))
       .filter(p => p.name).map((p, id) => ({...p, id, bal: START, out: false}));
     if (players.length < 2) return 'En az 2 oyuncu adı yazın.';
-    S = {players, turn: 0, props: freshProps(), log: ['Oyun başladı. Herkese 20M dağıtıldı.'], dice: null, rolled: false, doubles: 0, note: ''};
+    S = {v: 2, players, turn: 0, props: freshProps(), log: ['Oyun başladı. Herkese 20M dağıtıldı.'], dice: null, rolled: false, doubles: 0, note: ''};
     history = []; save(); render();
   }, 'Oyunu başlat');
   if (!S) $('cancel').hidden = true;
