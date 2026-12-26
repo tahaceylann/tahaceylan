@@ -87,6 +87,10 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}
 td{padding:3px 6px;border-bottom:1px solid var(--line)}
 td+td{text-align:right}
 tr.on td{color:var(--brass);font-weight:700}
+.check{flex-direction:row;align-items:center;font-size:.95rem;gap:8px}
+.check input{width:20px;height:20px;flex:none}
+.check .dot{width:12px;height:12px}
+.panel #offerBtn{width:100%}
 .pname{display:flex;gap:8px;align-items:center}
 .dot{width:20px;height:20px;border-radius:50%;flex:none}
 .chips button{padding:6px 10px;font-size:.85rem}
@@ -328,6 +332,7 @@ function modal(html, onSubmit, ok = 'Onayla') {
     e.preventDefault();
     if (!onSubmit) return;
     const error = onSubmit();
+    if (error === false) return; // pencere açık kalır: içine yeni adım yazıldı
     if (error) $('err').textContent = error; else dlg.close();
   };
   $('cancel').onclick = () => dlg.close();
@@ -380,8 +385,7 @@ function buy(id, who, price) {
     Object.assign(S.props[id], {owner: who, price});
     move(who, null, price);
     if (S.pending?.p === id) S.pending = null;
-    if (COLOR_NAMES[S.props[id].color] && groupOf(id).every(x => x.owner === who))
-      S.log.unshift(`${nameOf(who)} ${COLOR_NAMES[S.props[id].color]} rengin tamamını aldı: ev dikebilir`);
+    noteSets([id]);
   });
 }
 function buyModal(pick) {
@@ -411,6 +415,60 @@ function build(id) {
 function sell(id) {
   const p = S.props[id], d = DEEDS[id], owner = player(p.owner);
   act(`${owner.name}, ${p.name}: ${p.houses === 5 ? 'otel' : 'ev'} sattı (+${fmt(d.house / 2)})`, () => { move(null, owner.id, d.house / 2); p.houses--; });
+}
+
+function noteSets(ids) {
+  new Set(ids.map(id => S.props[id].color)).forEach(color => {
+    const g = S.props.filter(x => x.color === color);
+    if (COLOR_NAMES[color] && g[0].owner !== null && g.every(x => x.owner === g[0].owner))
+      S.log.unshift(`${nameOf(g[0].owner)} ${COLOR_NAMES[color]} rengin tamamını aldı: ev dikebilir`);
+  });
+}
+
+/* Takas: sırası gelen oyuncu teklif eder, yerin sahibi kabul ya da reddeder */
+const label = x => x.name + (x.mort ? ' (ipotekli)' : '');
+function offerModal(pick) {
+  const me = current();
+  const theirs = S.props.filter(x => x.owner !== null && x.owner !== me.id), mine = S.props.filter(x => x.owner === me.id);
+  if (!theirs.length) return modal('<h2>Takas</h2><p>Henüz başka oyuncunun aldığı bir yer yok.</p>');
+  modal(`<h2>${esc(me.name)}: takas teklifi</h2>
+    <label>İstediğin yer<select id="want">${theirs.map(x => `<option value="${x.id}"${x.id === pick ? ' selected' : ''}>${esc(label(x))}, sahibi ${esc(player(x.owner).name)}</option>`).join('')}</select></label>
+    <label>Teklif ettiğin para (vermeyeceksen boş bırak)<input id="money" inputmode="decimal" autocomplete="off" placeholder="2000000"></label>
+    <p id="prev" aria-live="polite"></p>
+    <p>Vereceğin yerler</p>
+    ${mine.map(x => `<label class="check"><input type="checkbox" id="give${x.id}" value="${x.id}"><span class="dot" style="background:${x.color}"></span>${esc(label(x))}</label>`).join('') || '<p class="empty">Henüz yerin yok, sadece para teklif edebilirsin.</p>'}`,
+  () => {
+    const want = val('want'), raw = $('money').value.trim(), money = parse(raw);
+    const give = [...form.querySelectorAll('[type=checkbox]:checked')].map(c => +c.value);
+    if (raw && raw !== '0' && !money) return 'Geçerli bir tutar girin, örneğin 2000000.';
+    if (!money && !give.length) return 'Para ya da bir yer teklif edin.';
+    if (money && money > me.bal) return `Bakiyen yetmiyor (${fmt(me.bal)}).`;
+    const built = [want, ...give].find(id => groupOf(id).some(x => x.houses));
+    if (built !== undefined) return `${S.props[built].name} renginde ev var. Takastan önce o evleri satın.`;
+    answerModal(want, give, money);
+    return false;
+  }, 'Teklifi gönder');
+  $('money').oninput = () => {
+    const a = parse($('money').value);
+    $('prev').textContent = a ? `Teklif: ${tl(a)} TL (${fmt(a)})` : '';
+    $('err').textContent = '';
+  };
+}
+function answerModal(want, give, money) {
+  const me = current(), p = S.props[want], owner = player(p.owner), wanted = label(p);
+  const offered = [...(money ? [`${fmt(money)} para`] : []), ...give.map(id => label(S.props[id]))].join(', ');
+  modal(`<h2>${esc(owner.name)}, sana teklif var</h2><p>Telefonu ${esc(owner.name)} alsın. Teklifi yapan: <b>${esc(me.name)}</b>.</p>
+    <table><tr><td>Sen alacaksın</td><td>${esc(offered)}</td></tr><tr><td>Sen vereceksin</td><td>${esc(wanted)}</td></tr></table>`,
+  () => {
+    act(`Takas: ${me.name} verdi: ${offered}. ${owner.name} verdi: ${wanted}`, () => {
+      move(me.id, owner.id, money);
+      give.forEach(id => S.props[id].owner = owner.id);
+      p.owner = me.id;
+      noteSets([want, ...give]);
+    });
+  }, 'Kabul et');
+  $('cancel').textContent = 'Reddet';
+  $('cancel').onclick = () => { dlg.close(); act(`${owner.name}, ${me.name} oyuncusunun ${p.name} teklifini reddetti`, () => {}); };
 }
 
 /* Tapu kartı: kira tablosu, ev, ipotek, devir */
@@ -443,9 +501,10 @@ function deedModal(id) {
     <div class="row">
       <button type="button" class="gold" id="rent"${p.mort ? ' disabled' : ''}>Kira öde</button>
       ${d.type === 'street' ? `<button type="button" id="build">Ev dik (${fmt(d.house)})</button><button type="button" id="sell">Ev sat (+${fmt(d.house / 2)})</button>` : ''}
+      ${owner.id !== current().id ? '<button type="button" id="offerThis">Takas teklifi</button>' : ''}
       <button type="button" id="mortBtn">${p.mort ? `İpoteği kaldır (${fmt(lift)})` : `İpotek et (+${fmt(half)})`}</button>
     </div>
-    <label>Başka oyuncuya devret (takas)<select id="newOwner"><option value="">Bankaya geri ver (para iadesi yok)</option>${S.players.filter(x => !x.out && x.id !== owner.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>` : `
+    <label>Sahibini elle değiştir (düzeltme)<select id="newOwner"><option value="">Bankaya geri ver (para iadesi yok)</option>${S.players.filter(x => !x.out && x.id !== owner.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>` : `
     <div class="row"><button type="button" class="gold" id="buyThis">Satın al</button></div>`),
   owner && (() => {
     if (groupOf(id).some(x => x.houses)) return 'Devretmeden önce bu renkteki evleri satın.';
@@ -454,9 +513,10 @@ function deedModal(id) {
       Object.assign(S.props[id], {owner: to, mort: to === null ? false : p.mort});
       if (S.pending?.p === id) S.pending = null;
     });
-  }), 'Devret');
+  }), 'Sahibini değiştir');
   if (!owner) return $('buyThis').onclick = () => buyModal(id);
   const fail = message => $('err').textContent = message;
+  if ($('offerThis')) $('offerThis').onclick = () => offerModal(id);
   $('rent').onclick = () => payModal(current().id === owner.id ? null : current().id, owner.id, tl(rentOf(id)), `${p.name} kirası`,
     () => { if (S.pending?.p === id) S.pending = null; });
   $('mortBtn').onclick = () => {
@@ -602,6 +662,7 @@ const ACTIONS = {
       act(`${me.name} ev/otel masrafı: ${fmt(total)} (${reason})`, () => { move(me.id, null, total); clear(); });
     }, 'Öde');
   },
+  offer() { offerModal(); },
   next() { act('', passTurn); }
 };
 
@@ -668,6 +729,7 @@ function renderPanel() {
   panel.style.setProperty('--g', p ? p.color : 'var(--mint)');
   panel.innerHTML = `<h2>${esc(sqName(me.pos))}</h2><p>${esc(text)}</p>
     ${acts.length ? `<div class="row">${acts.map(([key, label, gold]) => `<button type="button" data-a="${key}"${gold ? ' class="gold"' : ''}>${esc(label)}</button>`).join('')}</div>` : ''}
+    ${left.length > 1 ? '<button type="button" id="offerBtn" data-a="offer">Takas teklif et</button>' : ''}
     <button type="button" id="nextBtn" data-a="next"${S.rolled && !pd ? ' class="gold"' : ''}${due() || left.length < 2 ? ' disabled' : ''}>Sıradaki oyuncu: ${esc(S.players[next].name)}</button>`;
   if (rolling) panel.querySelectorAll('button').forEach(b => b.disabled = true);
 }
