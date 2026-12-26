@@ -58,6 +58,12 @@ button:disabled{opacity:.4;cursor:default}
 .panel button.gold{background:var(--brass);border-color:var(--brass)}
 .panel #nextBtn{width:100%}
 
+.set{background:var(--card);color:var(--ink);border-radius:12px;border-top:10px solid var(--g);padding:8px 10px;margin-bottom:8px}
+.set h3{font-family:var(--display);font-size:1rem;padding-bottom:4px}
+.lot{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #e3dac4}
+.lot span{flex:1;min-width:0}
+.lot small{display:block}
+.lot button{background:#fff;color:var(--ink);border-color:#cfc5ac;padding:7px 9px;font-size:.85rem;white-space:nowrap}
 .players{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .player{background:var(--card);color:var(--ink);border-radius:12px;border:0;border-top:8px solid var(--c);border-bottom:4px solid transparent;padding:8px 10px;text-align:left}
 .player.turn{border-bottom-color:var(--brass);box-shadow:0 0 0 3px var(--brass)}
@@ -114,6 +120,7 @@ tr.on td{color:var(--brass);font-weight:700}
     <button id="buyBtn">Yer aldım (açık artırma)</button>
   </div>
 
+  <section><h2>Ev ve otel</h2><div id="builds"></div></section>
   <section><h2>Oyuncular</h2><div class="players" id="players"></div></section>
   <section><h2>Alınan yerler</h2><div class="deeds" id="deeds"></div></section>
   <section><h2>Hesap defteri</h2><ol id="log"></ol></section>
@@ -373,6 +380,8 @@ function buy(id, who, price) {
     Object.assign(S.props[id], {owner: who, price});
     move(who, null, price);
     if (S.pending?.p === id) S.pending = null;
+    if (COLOR_NAMES[S.props[id].color] && groupOf(id).every(x => x.owner === who))
+      S.log.unshift(`${nameOf(who)} ${COLOR_NAMES[S.props[id].color]} rengin tamamını aldı: ev dikebilir`);
   });
 }
 function buyModal(pick) {
@@ -390,6 +399,18 @@ function buyModal(pick) {
   }, 'Satın al');
   const fill = () => $('price').value = tl(DEEDS[val('prop')].price);
   $('prop').onchange = fill; fill();
+}
+
+/* Ev ve otel */
+const COLOR_NAMES = {'#8b5a2b':'Kahverengi', '#8fd3f4':'Açık mavi', '#d6438f':'Pembe', '#f28c28':'Turuncu', '#d22f27':'Kırmızı', '#f4d03f':'Sarı', '#218c4a':'Yeşil', '#1f3a93':'Lacivert'};
+const level = h => h === 5 ? 'Otel' : h ? `${h} ev` : 'Boş arsa';
+function build(id) {
+  const p = S.props[id], d = DEEDS[id], owner = player(p.owner);
+  act(`${owner.name}, ${p.name}: ${p.houses === 4 ? 'otel' : 'ev'} dikti (${fmt(d.house)})`, () => { move(owner.id, null, d.house); p.houses++; });
+}
+function sell(id) {
+  const p = S.props[id], d = DEEDS[id], owner = player(p.owner);
+  act(`${owner.name}, ${p.name}: ${p.houses === 5 ? 'otel' : 'ev'} sattı (+${fmt(d.house / 2)})`, () => { move(null, owner.id, d.house / 2); p.houses--; });
 }
 
 /* Tapu kartı: kira tablosu, ev, ipotek, devir */
@@ -410,8 +431,9 @@ function deedModal(id) {
   const p = S.props[id], d = DEEDS[id], half = d.price / 2, lift = round(half * 1.1);
   const tr = (a, b, on) => `<tr${on ? ' class="on"' : ''}><td>${a}</td><td class="num">${b}</td></tr>`;
   const n = p.owner === null ? 0 : groupOf(id).filter(x => x.owner === p.owner).length;
+  const full = p.owner !== null && n === groupOf(id).length;
   const rows = d.type === 'street'
-    ? d.rents.map((r, i) => tr(['Sadece arsa','1 ev','2 ev','3 ev','4 ev','Otel'][i], fmt(r), p.owner !== null && p.houses === i)).join('') + tr('Ev / otel maliyeti', fmt(d.house))
+    ? d.rents.map((r, i) => tr(['Sadece arsa','1 ev','2 ev','3 ev','4 ev','Otel'][i], i === 0 && full && !p.houses ? `${fmt(r * 2)} (renk tamam, 2 kat)` : fmt(r), p.owner !== null && p.houses === i)).join('') + tr('Ev / otel maliyeti', fmt(d.house))
     : d.type === 'station' ? [1,2,3,4].map(i => tr(`${i} ulaşım yeri varsa`, fmt(250 * 2 ** (i - 1)), n === i)).join('')
     : tr('Tek kuruluş varsa', 'zar × 40K', n === 1) + tr('İkisi de varsa', 'zar × 100K', n === 2);
   const owner = p.owner === null ? null : player(p.owner);
@@ -450,12 +472,12 @@ function deedModal(id) {
   if (d.type !== 'street') return;
   $('build').onclick = () => {
     if (buildError(id)) return fail(buildError(id));
-    act(`${owner.name}, ${p.name}: ${p.houses === 4 ? 'otel' : 'ev'} dikti (${fmt(d.house)})`, () => { move(owner.id, null, d.house); S.props[id].houses++; });
+    build(id);
     deedModal(id);
   };
   $('sell').onclick = () => {
     if (sellError(id)) return fail(sellError(id));
-    act(`${owner.name}, ${p.name}: ${p.houses === 5 ? 'otel' : 'ev'} sattı (+${fmt(d.house / 2)})`, () => { move(null, owner.id, d.house / 2); S.props[id].houses--; });
+    sell(id);
     deedModal(id);
   };
 }
@@ -650,6 +672,16 @@ function renderPanel() {
   if (rolling) panel.querySelectorAll('button').forEach(b => b.disabled = true);
 }
 
+function renderBuilds() {
+  const sets = Object.keys(COLOR_NAMES).map(color => S.props.filter(x => x.color === color))
+    .filter(g => g[0].owner !== null && g.every(x => x.owner === g[0].owner));
+  $('builds').innerHTML = sets.map(g => `<div class="set" style="--g:${g[0].color}"><h3>${COLOR_NAMES[g[0].color]}: ${esc(player(g[0].owner).name)}</h3>${g.map(p =>
+    `<div class="lot"><span><b>${esc(p.name)}</b><small>${p.mort ? 'İpotekli, kira yok' : `${level(p.houses)}, kira ${fmt(rentOf(p.id))}`}</small></span>
+    <button type="button" data-build="${p.id}"${p.houses === 5 ? ' disabled' : ''}>${p.houses === 5 ? 'Otel var' : `+ ${p.houses === 4 ? 'Otel' : 'Ev'} ${fmt(DEEDS[p.id].house)}`}</button>
+    <button type="button" data-sell="${p.id}"${p.houses ? '' : ' disabled'}>Sat</button></div>`).join('')}</div>`).join('') ||
+    '<p class="empty">Bir rengin tamamını alan oyuncu burada ev ve otel dikebilir.</p>';
+}
+
 function render() {
   if (!S) return;
   const me = current(), left = S.players.filter(p => !p.out);
@@ -662,6 +694,7 @@ function render() {
   if (!rolling && S.dice) show(S.dice);
   renderBoard();
   renderPanel();
+  renderBuilds();
   $('players').innerHTML = S.players.map(p => `<button class="player${p === me && !p.out ? ' turn' : ''}" style="--c:${p.color}" data-p="${p.id}">${esc(p.name)}<span class="bal num${p.bal < 0 ? ' neg' : ''}">${p.out ? 'İflas' : fmt(p.bal)}</span><small>${S.props.filter(x => x.owner === p.id).length} yer${p.cards ? `, ${p.cards} çıkış kartı` : ''}</small><small>${p.out ? '' : p.jail !== null ? 'Kodeste' : esc(sqName(p.pos))}</small></button>`).join('');
   const owned = S.props.filter(p => p.owner !== null);
   $('deeds').innerHTML = owned.map(p => `<button class="deed${p.mort ? ' mort' : ''}" style="--g:${p.color}" data-d="${p.id}">${esc(p.name)}<small><span class="dot" style="display:inline-block;width:10px;height:10px;background:${player(p.owner).color}"></span> ${esc(player(p.owner).name)}${p.mort ? ' (ipotekli)' : p.houses === 5 ? ', otel' : p.houses ? `, ${p.houses} ev` : ''}</small></button>`).join('') ||
@@ -677,6 +710,14 @@ $('undoBtn').onclick = () => { if (history.length && !rolling) { S = JSON.parse(
 $('panel').onclick = e => { const b = e.target.closest('[data-a]'); if (b && !rolling) ACTIONS[b.dataset.a](); };
 $('board').onclick = e => { const b = e.target.closest('[data-s]'); if (b && !rolling && typeof BOARD[b.dataset.s] === 'number') deedModal(BOARD[b.dataset.s]); };
 $('players').onclick = e => { const b = e.target.closest('[data-p]'); if (b && !rolling) playerModal(+b.dataset.p); };
+$('builds').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b || rolling) return;
+  const adding = 'build' in b.dataset, id = +(adding ? b.dataset.build : b.dataset.sell);
+  const error = adding ? buildError(id) : sellError(id);
+  if (error) return modal(`<h2>${esc(S.props[id].name)}</h2><p>${esc(error)}</p>`);
+  adding ? build(id) : sell(id);
+};
 $('deeds').onclick = e => { const b = e.target.closest('[data-d]'); if (b && !rolling) deedModal(+b.dataset.d); };
 dlg.addEventListener('cancel', e => { if (!S) e.preventDefault(); });
 
